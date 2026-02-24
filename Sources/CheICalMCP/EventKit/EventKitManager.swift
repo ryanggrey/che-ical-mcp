@@ -2,6 +2,28 @@ import CoreLocation
 import EventKit
 import Foundation
 
+/// Normalise apostrophe-like characters to a standard ASCII apostrophe (U+0027).
+///
+/// Apple uses typographic curly quotes (U+2019) in default calendar names like "Ryan's iCloud",
+/// but LLMs consistently emit the ASCII straight apostrophe (U+0027) in tool call parameters.
+/// This mismatch causes calendar name lookups to fail. This function maps all apostrophe-like
+/// characters to U+0027 so comparisons succeed regardless of which variant was used.
+private func normalizeApostrophes(_ string: String) -> String {
+    let apostrophes: Set<Character> = [
+        "\u{2018}",  // LEFT SINGLE QUOTATION MARK
+        "\u{2019}",  // RIGHT SINGLE QUOTATION MARK
+        "\u{201A}",  // SINGLE LOW-9 QUOTATION MARK
+        "\u{00B4}",  // ACUTE ACCENT
+        "\u{2032}",  // PRIME
+    ]
+    var result = ""
+    result.reserveCapacity(string.count)
+    for char in string {
+        result.append(apostrophes.contains(char) ? "'" : char)
+    }
+    return result
+}
+
 /// EventKit wrapper for Calendar and Reminders operations
 actor EventKitManager {
     private let eventStore = EKEventStore()
@@ -98,6 +120,16 @@ actor EventKitManager {
             }
         }
 
+        // 3. Apostrophe-normalised, case-insensitive fallback
+        if calendars.isEmpty {
+            let normalizedName = normalizeApostrophes(name).lowercased()
+            let normalizedSource = source.map { normalizeApostrophes($0).lowercased() }
+            calendars = allCalendars.filter { cal in
+                normalizeApostrophes(cal.title).lowercased() == normalizedName &&
+                (normalizedSource == nil || normalizeApostrophes(cal.source.title).lowercased() == normalizedSource)
+            }
+        }
+
         if calendars.isEmpty {
             let available = allCalendars.map { "\($0.title) (\($0.source.title))" }
             if let source = source {
@@ -141,6 +173,16 @@ actor EventKitManager {
             calendars = allCalendars.filter { cal in
                 cal.title.lowercased() == lowerName &&
                 (lowerSource == nil || cal.source.title.lowercased() == lowerSource)
+            }
+        }
+
+        // 3. Apostrophe-normalised, case-insensitive fallback
+        if calendars.isEmpty {
+            let normalizedName = normalizeApostrophes(name).lowercased()
+            let normalizedSource = source.map { normalizeApostrophes($0).lowercased() }
+            calendars = allCalendars.filter { cal in
+                normalizeApostrophes(cal.title).lowercased() == normalizedName &&
+                (normalizedSource == nil || normalizeApostrophes(cal.source.title).lowercased() == normalizedSource)
             }
         }
 
